@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Router aim finder</title>
+<style>
+:root{--bg:#eef3f6;--ink:#10242f;--card:#fff;--hi:#0a7d68;--mute:#5b707c;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1a21;--ink:#e6f0f4;--card:#172932;--hi:#4fd1b5;--mute:#93a9b4;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:420px;margin:auto;padding:20px;text-align:center}
+h1{font-size:1.5rem;margin:0 0 8px}
+p{color:var(--mute);margin:8px 0}
+#dial{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}
+button{font:inherit;border:2px solid transparent;border-radius:50%;aspect-ratio:1;background:var(--card);color:var(--ink);cursor:pointer}
+button b{display:block;font-size:1.1rem}
+button.best{border-color:var(--hi);background:var(--hi);color:var(--bg)}
+button:disabled{opacity:.6}
+#mid{align-self:center;font-weight:600}
+#msg{min-height:3em;color:var(--ink);font-weight:600}
+#reset{border-radius:8px;aspect-ratio:auto;padding:10px 18px}
+</style>
+</head>
+<body>
+<main>
+<h1>Router aim finder</h1>
+<p>Connect to your router’s WiFi and turn mobile data off. Mark one side of the router as its “front”. Stay in one spot.</p>
+<p>Turn the front to a direction, wait 10 seconds, then tap that direction.</p>
+<div id="dial"></div>
+<p id="msg" aria-live="polite">Start with 0°, facing a window.</p>
+<button id="reset">Start over</button>
+<p>Each test can use up to 5 MB of data.</p>
+</main>
+<script>
+const dial=document.getElementById('dial'),msg=document.getElementById('msg');
+const order=[315,0,45,270,null,90,225,180,135];
+const res={},btn={};
+order.forEach(a=>{
+  if(a===null){const d=document.createElement('div');d.id='mid';d.textContent='Router';dial.append(d);return}
+  const b=document.createElement('button');
+  btn[a]=b;b.onclick=()=>test(a);dial.append(b);
+});
+function draw(){
+  const vals=Object.values(res),top=vals.length?Math.max(...vals):null;
+  for(const a in btn){
+    btn[a].innerHTML='<b>'+a+'°</b>'+(a in res?res[a].toFixed(1)+' Mbps':'Test');
+    btn[a].classList.toggle('best',res[a]===top);
+  }
+}
+async function speed(){
+  const stop=new AbortController();
+  let timer=setTimeout(()=>stop.abort(),10000),got=0,start=0;
+  try{
+    const r=await fetch('https://speed.cloudflare.com/__down?bytes=5000000&x='+Math.random(),{signal:stop.signal,cache:'no-store'});
+    if(!r.ok)throw new Error();
+    const reader=r.body.getReader();
+    start=performance.now();
+    while(true){
+      const {done,value}=await reader.read();
+      if(done)break;
+      got+=value.length;
+    }
+  }catch(e){
+    if(!stop.signal.aborted||!got)throw e;
+  }finally{clearTimeout(timer)}
+  return got*8/((performance.now()-start)/1000)/1e6;
+}
+async function test(a){
+  Object.values(btn).forEach(b=>b.disabled=true);
+  msg.textContent='Testing '+a+'°. Don’t move anything.';
+  try{
+    const s=await speed();
+    res[a]=res[a]?(res[a]+s)/2:s;
+    const best=Object.keys(res).reduce((x,y)=>res[x]>res[y]?x:y);
+    msg.textContent='Best so far: point the front at '+best+'°.';
+  }catch(e){
+    msg.textContent='Test failed. Check the connection, then tap again.';
+  }
+  Object.values(btn).forEach(b=>b.disabled=false);
+  draw();
+}
+document.getElementById('reset').onclick=()=>{
+  for(const k in res)delete res[k];
+  msg.textContent='Start with 0°, facing a window.';draw();
+};
+draw();
+</script>
+</body>
+</html>
